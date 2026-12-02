@@ -15,12 +15,12 @@
 #ifndef __JMP_H__
    #define __JMP_H__
 
-   // ANCHOR - jmp_t is a type that can hold a line number. It is used to store the state of a protothread.
+   // ANCHOR - jmp_t is a type that can hold a line number. It is used to store a source line number for local continuation jumps.
    typedef unsigned short jmp_t;
 
-   #define jmp_init(s) s = 0;
-   #define jmp_resume(s) switch(s) { case 0:
-   #define jmp_set(s) s = __LINE__; case __LINE__:
-   #define jmp_end(s) }
+   #define jmp_init(s)        do { (s) = 0; } while(0)
+   #define jmp_resume(s)      switch(s) { case 0:
+   #define jmp_set(s)         do { (s) = (jmp_t)__LINE__; case __LINE__: ; } while(0)
+   #define jmp_end(s)         }
 
 #endif // __JMP_H__

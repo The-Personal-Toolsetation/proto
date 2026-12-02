@@ -1,54 +1,95 @@
-Protothreads are extremely lightweight stackless threads designed for
-severely memory constrained systems such as small embedded systems or
-sensor network nodes. Protothreads can be used with or without an
-underlying operating system.
+# proto
 
-Protothreads provides a blocking context on top of an event-driven
-system, without the overhead of per-thread stacks. The purpose of
-protothreads is to implement sequential flow of control without
-complex state machines or full multi-threading.
+A lightweight, portable, stackless coroutine (protothreads) library in pure C for embedded systems and resource-constrained environments.
 
-Main features:
+`proto` is a cleaned-up fork of Adam Dunkels' **Protothreads**, providing sequential, blocking-style control flow over event-driven loops or state machines without allocating separate per-thread stacks or relying on architecture-specific assembly.
 
-    * No machine specific code - the protothreads library is pure C
-    * Does not use error-prone functions such as longjmp()
-    * Very small RAM overhead - only two bytes per protothread
-    * Can be used with or without an OS
-    * Provides blocking wait without full multi-threading or
-      stack-switching
-    * Freely available under a BSD-like open source license    
+---
 
-Example applications:
+## Features
 
-    * Memory constrained systems
-    * Event-driven protocol stacks
-    * Small embedded systems
-    * Sensor network nodes
+- **Zero per-thread stack overhead:** Uses a single `jmp_t` (`unsigned short`) line-number continuation per instance (`struct proto_t`).
+- **Pure ANSI C:** No assembly or OS dependency; works on bare-metal microcontrollers, RTOS tasks, and Linux user-space applications.
+- **Explicit execution states:** Clear return codes (`WAITING`, `YIELDED`, `EXITED`, `ENDED`) for straightforward integration with super-loops, timers, or finite state machines.
+- **Composable sequences:** Supports waiting on conditions, cooperative yielding, and spawning/waiting on child sequences.
 
-The protothreads library is released under an open source BSD-style
-license that allows for both non-commercial and commercial usage. The
-only requirement is that credit is given.
+---
 
-The protothreads library was written by Adam Dunkels <adam@sics.se>
-with support from Oliver Schmidt <ol.sc@web.de>.
+## File Structure
 
-More information and new versions can be found at the protothreads
-homepage:
-   http://dunkels.com/adam/pt/
-   (was: http://www.sics.se/~adam/pt/
-         http://web.archive.org/web/20110610191935/http://www.sics.se/~adam/pt/index.html)
+- `jmp.h` — Line-based local continuation macros (`jmp_init`, `jmp_resume`, `jmp_set`, `jmp_end`).
+- `proto.h` — Core protothread control structure, status codes, wait/yield/spawn macros, and scheduler helpers.
 
+---
 
-Documentation can be found in the doc/ subdirectory.
+## Status Codes
 
-Two example programs illustrating the use of protothreads can be found
-in this directory:
+| Macro | Value | Description |
+| :--- | :---: | :--- |
+| `PROTO_STATE_WAITING` | `0` | Blocked at a wait macro until a condition becomes true |
+| `PROTO_STATE_EXITED` | `1` | Terminated early via `proto_exit()` |
+| `PROTO_STATE_ENDED` | `2` | Completed normally by reaching `proto_end()` |
+| `PROTO_STATE_YIELDED` | `3` | Voluntarily hands control back to the scheduler and resumes at the next step on the following call |
 
-   example-small.c         A small example showing how to use protothreads
-   example-buffer.c        The bounded buffer problem with protothreads
-   example-codelock.c      A code lock with simulated key input
+---
 
-To compile the examples, simply run "make".
+## Usage Constraints & Best Practices
 
+1. **Do not rely on stack local variables across wait/yield points:** Because `proto` unwinds the C call stack on every `proto_wait_*` or `proto_yield*`, standard automatic local variables lose their values between calls. Store persistent variables (counters, timestamps, buffers, flags) inside a dedicated context `struct`.
+2. **Avoid raw `switch` statements inside a `proto_begin` / `proto_end` block:** Continuation jumping relies on a `switch (__LINE__)` expansion; nesting another `switch` inside the same function body can collide with case labels.
+3. **Always initialize before first use and reset on abort:** Call `proto_init(&ctx->pt)` before scheduling a sequence and whenever an external state transition cancels it mid-flight.
+4. **Guard `yield` loops with ticks or events:** When using `proto_yield()` or `proto_yield_until()`, pair it with a system tick, timer, or event flag so the caller loop does not spin unnecessarily.
 
-Adam Dunkels, 3 June 2006
+---
+
+## Quick Example
+
+```c
+#include <stdbool.h>
+#include <stdint.h>
+#include "proto.h"
+
+typedef struct {
+    proto_t pt;
+    uint32_t deadline_ms;
+    bool ack_received;
+} handshake_ctx_t;
+
+static proto_sequence(handshake_run(handshake_ctx_t *ctx, uint32_t now_ms)) {
+    proto_begin(&ctx->pt);
+
+    /* Step 1: Send request and set timeout */
+    ctx->ack_received = false;
+    ctx->deadline_ms = now_ms + 100U;
+
+    /* Step 2: Wait for response or timeout */
+    proto_wait_until(&ctx->pt, ctx->ack_received || (now_ms >= ctx->deadline_ms));
+
+    if (!ctx->ack_received) {
+        proto_exit(&ctx->pt);
+    }
+
+    /* Step 3: Yield once before finalization */
+    proto_yield(&ctx->pt);
+
+    proto_end(&ctx->pt);
+}
+
+int main(void) {
+    handshake_ctx_t ctx;
+    uint32_t now_ms = 0;
+
+    proto_init(&ctx.pt);
+
+    while (proto_schedule(handshake_run(&ctx, now_ms))) {
+        /* Advance system tick / poll hardware events */
+        now_ms++;
+    }
+
+    return 0;
+}
+```
+
+## License & Attribution
+
+Based on Protothreads originally created by Adam Dunkels (Swedish Institute of Computer Science), licensed under the 3-Clause BSD License. See the header comments in jmp.h and proto.h for full license details.

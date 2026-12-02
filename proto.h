@@ -45,14 +45,23 @@
   *        placed at the start of the function in which the protothread runs. All C statements 
   *        above the proto_begin() invokation will be executed each time the protothread is scheduled.
    */
-  #define proto_begin(proto_t) { char proto_yield_flag = 1; jmp_resume((proto_t)->jmp)
+  #define proto_begin(proto_t) \
+    { \
+      char proto_yield_flag = 1; \
+      (void)proto_yield_flag; \
+      jmp_resume((proto_t)->jmp)
 
   /** ANCHOR - Declare the end of a protothread.
    * @param proto_t A pointer to the protothread control structure.
    * @note This macro is used for declaring that a protothread ends. 
    *       It must always be used together with a matching proto_begin() macro.
    */
-  #define proto_end(proto_t) jmp_end((proto_t)->jmp); proto_yield_flag = 0; proto_init(proto_t); return PROTO_STATE_ENDED; }
+  #define proto_end(proto_t) \
+      jmp_end((proto_t)->jmp); \
+      proto_yield_flag = 0; \
+      proto_init(proto_t); \
+      return PROTO_STATE_ENDED; \
+    }
 
   /** ANCHOR - Block and wait until condition is true.
    * @param proto_t A pointer to the protothread control structure.
@@ -74,6 +83,13 @@
    */
   #define proto_wait_while(proto_t, cond) proto_wait_until((proto_t), !(cond))
 
+  /** ANCHOR - Check if a protothread is active.
+   * @param status The status of the protothread.
+   * @return Non-zero if the protothread is active, zero otherwise.
+   */
+  #define proto_is_active(status) \
+    (((status) == PROTO_STATE_WAITING) || ((status) == PROTO_STATE_YIELDED))
+
   /** ANCHOR - Block and wait until a child protothread completes.
    * @param proto_t A pointer to the protothread control structure.
    * @param proto_sequence The child protothread with arguments
@@ -81,7 +97,7 @@
    * @attention This macro schedules a child protothread. The current protothread 
    *            will block until the child protothread completes.
    */
-  #define proto_wait_sequence(proto_t, proto_sequence) proto_wait_while((proto_t), proto_schedule(proto_sequence))
+  #define proto_wait_sequence(proto_t, proto_sequence) proto_wait_while((proto_t), proto_is_active(proto_sequence))
 
   /** ANCHOR - Spawn a child protothread and wait until it exits.
    * @param proto_t A pointer to the protothread control structure.
@@ -93,7 +109,10 @@
   #define proto_spawn(proto_t, child, child_proto_sequence)	\
     do { \
       proto_init((child)); \
-      proto_wait_sequence((proto_t), (child_proto_sequence)); \
+      jmp_set((proto_t)->jmp); \
+      if (proto_is_active(child_proto_sequence)) { \
+        return PROTO_STATE_WAITING; \
+      } \
     } while(0)
 
   /** ANCHOR - Restart the protothread.
@@ -126,20 +145,20 @@
    *       function is non-zero if the protothread is running or zero if the
    *       protothread has exited.
    */
-  #define proto_schedule(declaration) ((declaration) == PROTO_STATE_WAITING)
+  #define proto_schedule(declaration) (proto_is_active(declaration))
 
   /** ANCHOR - Yield from the current protothread.
    * @param proto_t A pointer to the protothread control structure.
    * @note This function will yield the protothread, thereby allowing other
    *       processing to take place in the system.
    */
-  #define proto_yield(proto_t)				\
-    do {						\
-      proto_yield_flag = 0;				\
-      jmp_set((proto_t)->jmp);				\
-      if(proto_yield_flag == 0) {			\
-        return PROTO_STATE_YIELDED;			\
-      }						\
+  #define proto_yield(proto_t) \
+    do { \
+      proto_yield_flag = 0;	\
+      jmp_set((proto_t)->jmp); \
+      if(proto_yield_flag == 0) {	\
+        return PROTO_STATE_YIELDED;	\
+      }	\
     } while(0)
 
   /** ANCHOR - Yield from the protothread until a condition occurs.
@@ -149,13 +168,13 @@
    * @note This function will yield the protothread, until the
    *       specified condition evaluates to true.
    */
-  #define proto_yield_until(proto_t, cond)		\
-    do {						\
-      proto_yield_flag = 0;				\
-      jmp_set((proto_t)->jmp);				\
-      if((proto_yield_flag == 0) || !(cond)) {	\
-        return PROTO_STATE_YIELDED;			\
-      }						\
+  #define proto_yield_until(proto_t, cond) \
+    do { \
+      proto_yield_flag = 0;	\
+      jmp_set((proto_t)->jmp); \
+      if((proto_yield_flag == 0) || !(cond)) { \
+        return PROTO_STATE_YIELDED;	\
+      }	\
     } while(0)
 
 #endif // __PROTO_H__

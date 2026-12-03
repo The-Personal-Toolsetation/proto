@@ -16,9 +16,10 @@
    #define __JMP_H__
 
    // ANCHOR - jmp_t is a type that can hold a line number. It is used to store a source line number for local continuation jumps.
-   typedef unsigned short jmp_t;
+   typedef unsigned long jmp_t;
 
-   #define jmp_init(s)        do { (s) = 0; } while(0)
+   void jmp_init(jmp_t *s);
+
    #define jmp_resume(s)      switch(s) { case 0:
    #define jmp_set(s)         do { (s) = (jmp_t)__LINE__; case __LINE__: ; } while(0)
    #define jmp_end(s)         }

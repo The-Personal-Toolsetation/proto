@@ -27,38 +27,35 @@
   #define PROTO_STATE_YIELDED 3
 
   /** ANCHOR - Initialize a protothread.
-   * @param proto_t A pointer to the protothread control structure.
+   * @param pt A pointer to the protothread control structure.
    */
-  #define proto_init(proto_t)   jmp_init((proto_t)->jmp)
+  void proto_init(proto_t *pt);
 
   /** ANCHOR - Declaration of a protothread function.
    * @param declaration The name and arguments of the C function implementing the protothread.
-   * @note This macro is used to declare a protothread function. 
-   *       Protothreads function should be declared with this macro, but can also be declared 
+   * @note This macro is used to declare a protothread function.
+   *       Protothreads function should be declared with this macro, but can also be declared
    *       as regular C functions that return an integer value.
    */
   #define proto_sequence(declaration) char declaration
 
   /** ANCHOR - Declare the start of a protothread inside the C function implementing the protothread.
    * @param proto_t A pointer to the protothread control structure.
-   * @note This macro is used to declare the starting point of a protothread. It should be 
-  *        placed at the start of the function in which the protothread runs. All C statements 
-  *        above the proto_begin() invokation will be executed each time the protothread is scheduled.
+   * @note This macro is used to declare the starting point of a protothread. It should be
+   *       placed at the start of the function in which the protothread runs. All C statements
+   *       above the proto_begin() invokation will be executed each time the protothread is scheduled.
    */
   #define proto_begin(proto_t) \
     { \
-      char proto_yield_flag = 1; \
-      (void)proto_yield_flag; \
       jmp_resume((proto_t)->jmp)
 
   /** ANCHOR - Declare the end of a protothread.
    * @param proto_t A pointer to the protothread control structure.
-   * @note This macro is used for declaring that a protothread ends. 
+   * @note This macro is used for declaring that a protothread ends.
    *       It must always be used together with a matching proto_begin() macro.
    */
   #define proto_end(proto_t) \
       jmp_end((proto_t)->jmp); \
-      proto_yield_flag = 0; \
       proto_init(proto_t); \
       return PROTO_STATE_ENDED; \
     }
@@ -84,17 +81,16 @@
   #define proto_wait_while(proto_t, cond) proto_wait_until((proto_t), !(cond))
 
   /** ANCHOR - Check if a protothread is active.
-   * @param status The status of the protothread.
+   * @param status The status returned by the protothread function.
    * @return Non-zero if the protothread is active, zero otherwise.
    */
-  #define proto_is_active(status) \
-    (((status) == PROTO_STATE_WAITING) || ((status) == PROTO_STATE_YIELDED))
+  int proto_is_active(int status);
 
   /** ANCHOR - Block and wait until a child protothread completes.
    * @param proto_t A pointer to the protothread control structure.
    * @param proto_sequence The child protothread with arguments
    * @note The child protothread must be manually initialized with the proto_init() function before this function is used.
-   * @attention This macro schedules a child protothread. The current protothread 
+   * @attention This macro schedules a child protothread. The current protothread
    *            will block until the child protothread completes.
    */
   #define proto_wait_sequence(proto_t, proto_sequence) proto_wait_while((proto_t), proto_is_active(proto_sequence))
@@ -103,10 +99,10 @@
    * @param proto_t A pointer to the protothread control structure.
    * @param child A pointer to the child protothread's control structure.
    * @param child_proto_sequence The child protothread with arguments
-   * @note This macro spawns a child protothread and waits until it exits. 
+   * @note This macro spawns a child protothread and waits until it exits.
    *       The macro can only be used within a protothread.
    */
-  #define proto_spawn(proto_t, child, child_proto_sequence)	\
+  #define proto_spawn(proto_t, child, child_proto_sequence)\
     do { \
       proto_init((child)); \
       jmp_set((proto_t)->jmp); \
@@ -117,7 +113,7 @@
 
   /** ANCHOR - Restart the protothread.
    * @param proto_t A pointer to the protothread control structure.
-   * @note This macro will block and cause the running protothread to restart 
+   * @note This macro will block and cause the running protothread to restart
    *       its execution at the place of the proto_begin() call.
    */
   #define proto_restart(proto_t) \
@@ -128,8 +124,8 @@
 
   /** ANCHOR - Exit the protothread.
    * @param proto_t A pointer to the protothread control structure.
-   * @note This macro causes the protothread to exit. If the protothread was spawned 
-   *       by another protothread, the parent protothread will become unblocked 
+   * @note This macro causes the protothread to exit. If the protothread was spawned
+   *       by another protothread, the parent protothread will become unblocked
    *       and can continue to run.
    */
   #define proto_exit(proto_t) \
@@ -139,42 +135,33 @@
     } while(0)
 
   /** ANCHOR - Schedule a protothread.
-   * @param declaration The call to the C function implementing the protothread to
-   * be scheduled
-   * @note This function shedules a protothread. The return value of the
-   *       function is non-zero if the protothread is running or zero if the
-   *       protothread has exited.
+   * @param status The status returned by the protothread function.
+   * @return Non-zero if the protothread is running or zero if the protothread has exited.
    */
-  #define proto_schedule(declaration) (proto_is_active(declaration))
+  int proto_schedule(int status);
 
   /** ANCHOR - Yield from the current protothread.
    * @param proto_t A pointer to the protothread control structure.
-   * @note This function will yield the protothread, thereby allowing other
+   * @note This macro will yield the protothread, thereby allowing other
    *       processing to take place in the system.
    */
   #define proto_yield(proto_t) \
     do { \
-      proto_yield_flag = 0;	\
-      jmp_set((proto_t)->jmp); \
-      if(proto_yield_flag == 0) {	\
-        return PROTO_STATE_YIELDED;	\
-      }	\
+      (proto_t)->jmp = (jmp_t)__LINE__; \
+      return PROTO_STATE_YIELDED; \
+      case __LINE__: ; \
     } while(0)
 
   /** ANCHOR - Yield from the protothread until a condition occurs.
    * @param proto_t A pointer to the protothread control structure.
    * @param cond The condition.
    *
-   * @note This function will yield the protothread, until the
+   * @note This macro will yield the protothread, until the
    *       specified condition evaluates to true.
    */
   #define proto_yield_until(proto_t, cond) \
     do { \
-      proto_yield_flag = 0;	\
-      jmp_set((proto_t)->jmp); \
-      if((proto_yield_flag == 0) || !(cond)) { \
-        return PROTO_STATE_YIELDED;	\
-      }	\
-    } while(0)
+      proto_yield(proto_t); \
+    } while(!(cond))
 
 #endif // __PROTO_H__
